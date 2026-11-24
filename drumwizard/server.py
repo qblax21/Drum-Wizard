@@ -19,6 +19,7 @@ from .export import write_midi, write_samples
 from .gm import GM_NOTES, TOM_VARIANT_NOTES, cymbal_variant_notes
 from .jobs import cleanup, data_dir, keep_days, load_jobs, max_upload_bytes, save_job
 from .pieces import Hit
+from .tempo import Quantize, TempoMap
 from .pipeline import run_pipeline
 
 STARTED = time.time()
@@ -214,6 +215,7 @@ class MidiReq(BaseModel):
     notes: dict[str, int]
     hits: list[dict] | None = None  # client may send an edited hit list
     bpm: float | None = None
+    quantize: dict | None = None   # {"grid": 16 | 32, "strength": 0-100}; MIDI only
 
 
 @app.post("/api/jobs/{job_id}/midi")
@@ -223,7 +225,16 @@ def midi(job_id: str, req: MidiReq):
     hits = _clean(req.hits if req.hits is not None else job["hits"], job)
     buf = io.BytesIO()
     tmp = WORK / job_id / "tmp.mid"
-    write_midi(hits, tmp, req.bpm or job["bpm"], notes)
+    q = None
+    if req.quantize:
+        try:
+            q = Quantize(int(req.quantize.get("grid", 16)), float(req.quantize.get("strength", 100)))
+        except (ValueError, TypeError) as e:
+            raise HTTPException(422, f"bad quantize setting: {e}")
+    bpm = req.bpm or job["bpm"]
+    # the detected tempo map stays unless the client asked for a different fixed tempo
+    tmap = TempoMap.from_dict(job["tempo_map"]) if job.get("tempo_map") and abs(bpm - job["bpm"]) < 1e-6 else TempoMap.constant(bpm)
+    write_midi(hits, tmp, bpm, notes, tempo_map=tmap, quantize=q)
     buf.write(tmp.read_bytes())
     return Response(buf.getvalue(), media_type="audio/midi",
                     headers={"Content-Disposition": 'attachment; filename="drums.mid"'})

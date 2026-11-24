@@ -7,6 +7,7 @@ import soundfile as sf
 
 from .gm import GM_NOTES, TOM_VARIANT_NOTES, crash_only
 from .pieces import Hit, pitch_feats
+from .tempo import TPB, Quantize, TempoMap
 
 
 def note_for(hit: Hit, notes: dict) -> int:
@@ -19,20 +20,30 @@ def note_for(hit: Hit, notes: dict) -> int:
     return notes[hit.piece]
 
 
-def write_midi(hits: list[Hit], path: str | Path, bpm: float = 120.0, notes: dict | None = None) -> None:
+def write_midi(hits: list[Hit], path: str | Path, bpm: float = 120.0, notes: dict | None = None,
+               tempo_map: TempoMap | None = None, quantize: Quantize | None = None) -> None:
+    """MIDI file of the hits on GM channel 10.
+
+    The tempo map (default: constant `bpm`) is written as tempo events; hits keep their real times through it, so the
+    file plays in sync with the audio. `quantize` snaps note starts to a 1/16 or 1/32 grid (strength 0-100 %); only the
+    MIDI moves, `hits` and the samples are untouched. Two hits of one note that snap together keep the louder one."""
     notes = notes or GM_NOTES
     if any(h.piece == "ride" for h in hits):
         notes = crash_only(notes)   # a ride plays on 51: split cymbals must not share it
-    tpb = 480
+    tmap = tempo_map or TempoMap.constant(bpm)
+    tpb = TPB
     mid = mido.MidiFile(ticks_per_beat=tpb)
     tr = mido.MidiTrack()
     mid.tracks.append(tr)
-    tr.append(mido.MetaMessage("set_tempo", tempo=mido.bpm2tempo(bpm)))
-    events = []
+    events = [(round(tmap.ticks(t)), -1, mido.MetaMessage("set_tempo", tempo=mido.bpm2tempo(b))) for t, b in tmap.segments]
+    on: dict[tuple[int, int], int] = {}   # (tick, note) -> loudest velocity
     for h in hits:
-        t = int(round(h.time * bpm / 60 * tpb))
+        tick = tmap.ticks(h.time)
+        t = quantize.apply(tick, tmap.anchor) if quantize else round(tick)
         n = note_for(h, notes)
-        events += [(t, 1, mido.Message("note_on", channel=9, note=n, velocity=h.velocity)),
+        on[(t, n)] = max(on.get((t, n), 0), h.velocity)
+    for (t, n), vel in on.items():
+        events += [(t, 1, mido.Message("note_on", channel=9, note=n, velocity=vel)),
                    (t + tpb // 8, 0, mido.Message("note_off", channel=9, note=n, velocity=0))]
     last = 0
     for t, _, msg in sorted(events, key=lambda e: (e[0], e[1])):

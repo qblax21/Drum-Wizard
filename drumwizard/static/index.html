@@ -82,6 +82,9 @@ td input[type=number]{width:70px;padding:4px 6px;background:var(--bg);border:1px
       <tbody id="pieces"></tbody>
     </table>
     <div class="row" style="margin-top:14px">
+      <label style="display:flex;align-items:center;gap:6px;color:var(--mute);font-size:13px" title="Snaps the MIDI notes only. The samples and the audio are never moved.">Quantize MIDI
+        <select id="qGrid"><option value="">Off</option><option value="16">1/16</option><option value="32">1/32</option></select>
+        <input id="qStr" type="range" min="0" max="100" value="100" style="width:90px" disabled><span id="qOut" style="min-width:3.2em">100%</span></label>
       <button id="dl">Download MIDI file</button>
       <button id="dlKit" class="ghost" title="Up to 3 velocity layers x 3 round-robin samples per note, with an .sfz for any SFZ sampler">Download layered kit (.sfz zip)</button>
       <span style="color:var(--mute);font-size:13px">Notes here are used for the .mid file and for matching your kit below.</span>
@@ -333,9 +336,13 @@ function tick(){if(audio.paused)return;draw();
   if(x<t.scrollLeft||x>t.scrollLeft+t.clientWidth-40)t.scrollLeft=x-40;
   requestAnimationFrame(tick)}
 
+$('qGrid').onchange=()=>{$('qStr').disabled=!$('qGrid').value};
+$('qStr').oninput=()=>{$('qOut').textContent=$('qStr').value+'%'};
 $('dl').onclick=async()=>{
+  const quantize=$('qGrid').value?{grid:+$('qGrid').value,strength:+$('qStr').value}:null;
   const r=await fetch(`/api/jobs/${job.id}/midi`,{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({notes:split&&nCym()>1?notes:Object.fromEntries(Object.entries(notes).filter(([k])=>!/^cymbal_/.test(k))),hits,bpm:job.bpm})});
+    body:JSON.stringify({notes:split&&nCym()>1?notes:Object.fromEntries(Object.entries(notes).filter(([k])=>!/^cymbal_/.test(k))),hits,bpm:job.bpm,quantize})});
+  if(!r.ok){alert('Could not build the MIDI file: '+((await r.json().catch(()=>({}))).detail||r.status));return}
   const a=document.createElement('a');a.href=URL.createObjectURL(await r.blob());
   a.download=(job.name||'drums').replace(/\.[^.]+$/,'')+'-drums.mid';a.click();
 };
