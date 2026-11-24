@@ -55,6 +55,8 @@ td input[type=number]{width:70px;padding:4px 6px;background:var(--bg);border:1px
       <button id="play">Play</button>
       <span id="meta" style="color:var(--mute)"></span>
       <button class="ghost" id="addHere">+ Hit at playhead</button>
+      <button class="ghost" id="undo" title="Undo (Ctrl+Z)" disabled>&#8630; Undo</button>
+      <button class="ghost" id="redo" title="Redo (Ctrl+Shift+Z or Ctrl+Y)" disabled>Redo &#8631;</button>
       <span style="color:var(--mute);font-size:13px">Click a hit to select it, click empty space to seek, double-click to add a hit, drag a hit to move it.</span>
     </div>
     <div id="editbar" class="row hidden" style="margin-bottom:12px;padding:8px 10px;border:1px solid var(--acc);border-radius:8px">
@@ -63,7 +65,7 @@ td input[type=number]{width:70px;padding:4px 6px;background:var(--bg);border:1px
       <button class="ghost" id="del">Delete hit</button>
       <button class="ghost" id="auditSel">▶ Hear it</button>
       <button class="ghost" id="nudgeL">◀ 5 ms</button><button class="ghost" id="nudgeR">5 ms ▶</button>
-      <span style="color:var(--mute);font-size:13px">Keys: 1–9 reassign, Del remove, ←/→ previous/next hit, Shift+←/→ move 5 ms, Esc deselect</span>
+      <span style="color:var(--mute);font-size:13px">Keys: 1–9 reassign, Del remove, ←/→ previous/next hit, Shift+←/→ move 5 ms, Ctrl+Z undo, Ctrl+Shift+Z redo, Esc deselect</span>
     </div>
     <div id="addbar" class="row hidden" style="margin-bottom:12px;padding:8px 10px;border:1px solid var(--acc);border-radius:8px">
       <span id="addInfo"></span>
@@ -149,7 +151,7 @@ async function start(f){
 }
 
 async function show(){
-  sel=-1;split=false;$('split').checked=false;$('editbar').classList.add('hidden');hits=job.hits.map(h=>({...h}));notes={...job.default_notes};setLanes();
+  sel=-1;split=false;$('split').checked=false;$('editbar').classList.add('hidden');hits=job.hits.map(h=>({...h}));notes={...job.default_notes};setLanes();histReset();
   if(audio)audio.pause();
   audio=new Audio('/api/jobs/'+job.id+'/audio');
   ctx=ctx||new (window.AudioContext||window.webkitAudioContext)();
@@ -281,7 +283,7 @@ cv.onpointerup=cv.onpointercancel=()=>{
   if(drag.moved){noClick=true;edited()}
   drag=null;
 };
-function moveSel(dt){if(sel<0)return;hits[sel].time=clampT(hits[sel].time+dt);select(sel);edited()}
+function moveSel(dt){if(sel<0)return;hits[sel].time=clampT(hits[sel].time+dt);select(sel);edited('move'+sel)}
 $('nudgeL').onclick=()=>moveSel(-STEP);$('nudgeR').onclick=()=>moveSel(STEP);
 function select(k){
   sel=k;const bar=$('editbar');
@@ -292,7 +294,32 @@ function select(k){
   ORDER.forEach((p,i)=>rs.add(new Option(`${i+1}. ${LABEL[p]}`,p,false,p===keyOf(h))));
   draw();
 }
-function edited(){
+/* Undo / redo: snapshots of the hit list (last HIST_MAX steps), reset when a job is opened. A snapshot is
+   everything the server needs, so undoing is just re-sending an earlier list: samples and MIDI are cut from it again. */
+const HIST_MAX=100;
+let hist={undo:[],redo:[],cur:'[]',kind:'',at:0};
+function histReset(){hist={undo:[],redo:[],cur:JSON.stringify(hits),kind:'',at:0};histButtons()}
+function histRecord(kind){
+  const now=JSON.stringify(hits);if(now===hist.cur)return;
+  const t=Date.now();
+  // repeated nudges of one hit within 0.8 s are a single step
+  if(!(kind&&kind===hist.kind&&t-hist.at<800&&hist.undo.length)){hist.undo.push(hist.cur);if(hist.undo.length>HIST_MAX)hist.undo.shift()}
+  hist.cur=now;hist.kind=kind||'';hist.at=t;hist.redo=[];histButtons();
+}
+function histStep(from,to){
+  if(!from.length)return;
+  closeAdd();to.push(hist.cur);hist.cur=from.pop();hist.kind='';
+  hits=JSON.parse(hist.cur);select(-1);applyEdit();histButtons();
+}
+function undo(){histStep(hist.undo,hist.redo)}
+function redo(){histStep(hist.redo,hist.undo)}
+function histButtons(){
+  $('undo').disabled=!hist.undo.length;$('redo').disabled=!hist.redo.length;
+  $('undo').textContent='↶ Undo'+(hist.undo.length?' ('+hist.undo.length+')':'');
+}
+$('undo').onclick=undo;$('redo').onclick=redo;
+function edited(kind){histRecord(kind);applyEdit()}
+function applyEdit(){
   setLanes();
   if(hits.some(h=>h.piece==='ride')&&notes.cymbal_2===51)notes.cymbal_2=52;   // 51 is the ride's note
   $('meta').textContent=`${hits.length} hits · ${job.bpm.toFixed(0)} BPM · ${job.duration.toFixed(1)}s`;
@@ -316,6 +343,13 @@ $('split').onchange=e=>{split=e.target.checked;sel=-1;$('editbar').classList.add
 $('del').onclick=removeSel;
 $('auditSel').onclick=()=>{if(sel>=0)trigger(keyOf(hits[sel]),hits[sel].velocity)};
 document.addEventListener('keydown',e=>{
+  if((e.ctrlKey||e.metaKey)&&!e.altKey&&/^[zy]$/i.test(e.key)&&job&&!$('result').classList.contains('hidden')){
+    const a=document.activeElement,tag=a&&a.tagName;
+    if(tag==='TEXTAREA'||(tag==='INPUT'&&a.type!=='range'&&a.type!=='checkbox'))return;   // text fields keep their own undo
+    e.preventDefault();
+    if(e.key.toLowerCase()==='y'||e.shiftKey)redo();else undo();
+    return;
+  }
   if(e.key==='Escape'&&pend){closeAdd();return}
   if(sel<0||/INPUT|SELECT/.test(document.activeElement.tagName)&&e.key.length===1)return;
   if(e.key>='1'&&e.key<='9'&&ORDER[+e.key-1])reassign(ORDER[+e.key-1]);

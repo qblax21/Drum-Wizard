@@ -7,7 +7,7 @@ so keep the licensing and copyright notes in README in mind (not legal advice; c
 future model licenses).
 
 ## Layout
-- `drumwizard/stems.py`: Demucs `htdemucs` drum isolation (needs `[separation]` extra). **Never run on real audio yet.**
+- `drumwizard/stems.py`: Demucs `htdemucs` drum isolation (needs `[separation]` extra). Runs on CUDA when available, else CPU with a warning; `LAST_STATS` holds the last run's seconds and peak VRAM (timings in README).
 - `drumwizard/pieces.py`: onset detection + rule-based hit classification (`classify_hit`, the seam to swap for a learned model); `assign_cymbal_variants` clusters cymbal hits into 1-3 distinct cymbals. Toms are one `tom` piece; `assign_tom_variants` clusters them by pitch (f0) into up to 6 GM tom slots (`variant` = slot in `gm.TOM_NOTES`), each with its own lane, note and sample. Kick vs tom is decided by f0 (<68 Hz = kick).
 - `drumwizard/export.py`: MIDI writer (`note_for` resolves per-cymbal notes) and per-piece one-shot sample slicing.
 - `drumwizard/pipeline.py`: `run_pipeline()` used by both CLI and server.
@@ -26,7 +26,7 @@ drumwizard-ui
 ```
 
 ## Done
-Pipeline, MIDI export, samples, web UI (timeline, playback, audition, per-piece MIDI note map, MIDI download,
+Undo/redo of hit edits in the UI (client snapshots, 100 steps), `/health`, supervised autostart with log rotation, layered SFZ kit export, MIDI tempo map + optional quantize, first real-song GPU run (Demucs ~12-17x real time on the RTX 3060). Pipeline, MIDI export, samples, web UI (timeline, playback, audition, per-piece MIDI note map, MIDI download,
 Web MIDI kit triggering), hit select/reassign/delete (keys 1-9, Del, arrows), add hit (double-click) and move hit (drag / Shift+arrows, 5 ms), cymbal split toggle (collapsed by default; crashes only when a ride exists, ride keeps note 51), persistent jobs, Windows login autostart (`scripts/`), CI (`.github/workflows/ci.yml`).
 
 ## Known problems / next steps (highest value first)

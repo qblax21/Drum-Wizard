@@ -24,6 +24,8 @@ drumwizard-ui                        # web UI (pip install -e '.[server]')
 
 `drumwizard-ui` serves http://127.0.0.1:8765 (this PC only). `--host 0.0.0.0` or a Tailscale address makes it reachable from other devices; `--port` changes the port.
 
+Edits (add, move, reassign, delete) can be undone with the Undo / Redo buttons or Ctrl+Z / Ctrl+Shift+Z (also Ctrl+Y), up to 100 steps per opened job; quick repeated nudges of one hit count as one step. An undo simply sends the earlier hit list again, so the samples and the MIDI are re-cut from it and the slices come out as they were.
+
 **Editing hits** (select a hit by clicking it; edits re-cut the samples and are used by the MIDI download):
 - *Add*: double-click a lane on the timeline (or press "+ Hit at playhead"), choose the piece, "Add hit". It gets the average velocity of that piece.
 - *Move*: drag a hit with the mouse (snaps to 5 ms), or Shift+Left/Right or the "5 ms" buttons (5 ms per step). The sample is re-cut from the new position.
