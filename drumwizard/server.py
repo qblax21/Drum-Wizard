@@ -21,6 +21,7 @@ from .jobs import cleanup, data_dir, keep_days, load_jobs, max_upload_bytes, sav
 from .pieces import Hit
 from .pipeline import run_pipeline
 
+STARTED = time.time()
 WORK = data_dir()
 WORK.mkdir(parents=True, exist_ok=True)
 JOBS: dict[str, dict] = load_jobs(WORK)   # jobs from earlier runs; ones cut off by a restart are marked failed
@@ -105,6 +106,45 @@ def _job(job_id: str) -> dict:
     if job_id not in JOBS:
         raise HTTPException(404, "unknown job")
     return JOBS[job_id]
+
+
+_CUDA: dict = {}
+
+
+def _cuda() -> dict:
+    """Whether torch sees a GPU. Looked up once (importing torch is slow) and only if torch is installed."""
+    if not _CUDA:
+        import importlib.util
+        info = {"available": False, "gpu": None}
+        if importlib.util.find_spec("torch") is not None:
+            try:
+                import torch
+                if torch.cuda.is_available():
+                    info = {"available": True, "gpu": torch.cuda.get_device_name(0)}
+            except Exception:   # a broken torch install must not break /health
+                pass
+        _CUDA.update(info)
+    return _CUDA
+
+
+def _version() -> str:
+    from importlib.metadata import PackageNotFoundError, version
+    try:
+        return version("drumwizard")
+    except PackageNotFoundError:
+        return "unknown"
+
+
+@app.get("/health")
+def health():
+    import importlib.util
+    by_status: dict[str, int] = {}
+    for j in list(JOBS.values()):
+        by_status[j.get("status", "?")] = by_status.get(j.get("status", "?"), 0) + 1
+    return {"status": "ok", "version": _version(), "uptime_s": round(time.time() - STARTED, 1),
+            "jobs": {"total": sum(by_status.values()), **by_status},
+            "drumsep": importlib.util.find_spec("mdxnet_infer") is not None,
+            "cuda": _cuda()["available"], "gpu": _cuda()["gpu"]}
 
 
 @app.get("/api/features")
@@ -200,3 +240,7 @@ def main():
             cleanup(WORK, JOBS)
     threading.Thread(target=sweep, daemon=True).start()
     uvicorn.run(app, host=a.host, port=a.port)
+
+
+if __name__ == "__main__":
+    main()

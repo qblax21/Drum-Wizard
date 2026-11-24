@@ -3,8 +3,9 @@
 #   powershell -ExecutionPolicy Bypass -File scripts\install-autostart.ps1                          # this PC only (127.0.0.1)
 #   powershell -ExecutionPolicy Bypass -File scripts\install-autostart.ps1 -HostName 100.70.135.52   # also reachable over Tailscale
 #
-# No admin rights needed. The server runs hidden (run-hidden.vbs -> run-server.cmd), restarts itself 30 s after it stops (for example if the Tailscale
-# address is not up yet at logon), and writes its output to %LOCALAPPDATA%\DrumWizard\server.log.
+# No admin rights needed. The server runs hidden (run-hidden.vbs -> run-server.cmd), restarts 30 s after it stops (for example if the Tailscale
+# address is not up yet at logon; after more than 5 restarts in 10 minutes it logs a CRASH LOOP line and waits much longer), and writes
+# its output to %LOCALAPPDATA%\DrumWizard\server.log (rotated at about 5 MB, 3 files kept).
 # Remove it again with scripts\uninstall-autostart.ps1.
 param(
     [string]$HostName = "127.0.0.1",
@@ -17,7 +18,7 @@ $exe = Join-Path $root ".venv\Scripts\drumwizard-ui.exe"
 if (-not (Test-Path $exe)) { throw "Not found: $exe. Create the venv and run: pip install -e '.[server]'" }
 $logDir = Join-Path $env:LOCALAPPDATA "DrumWizard"
 New-Item -ItemType Directory -Force $logDir | Out-Null
-$log = Join-Path $logDir "server.log"   # written by run-server.cmd
+$log = Join-Path $logDir "server.log"   # written by drumwizard.supervisor
 
 $vbs = Join-Path $PSScriptRoot "run-hidden.vbs"
 $action = New-ScheduledTaskAction -Execute "wscript.exe" -WorkingDirectory $root `

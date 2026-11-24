@@ -41,7 +41,9 @@ powershell -ExecutionPolicy Bypass -File scripts\install-autostart.ps1          
 powershell -ExecutionPolicy Bypass -File scripts\install-autostart.ps1 -HostName 100.70.135.52   # also over Tailscale (use your own address)
 Start-ScheduledTask -TaskName DrumWizardUI                                                       # start now, without logging out
 ```
-The server runs hidden as task `DrumWizardUI`, restarts 30 s after it stops (e.g. the Tailscale address was not up yet), and logs to `%LOCALAPPDATA%\DrumWizard\server.log`. The default host stays `127.0.0.1`; only pass another one if you want other devices to reach it. Remove with `scripts\uninstall-autostart.ps1`. If you move the project folder, run the install script again.
+The server runs hidden as task `DrumWizardUI` under `drumwizard.supervisor`. It restarts the server 30 s after it stops (e.g. the Tailscale address was not up yet). If it restarts more than 5 times in 10 minutes it writes a `CRASH LOOP` line to the log and waits 10 minutes (then 20, up to 1 hour) before trying again. The log is `%LOCALAPPDATA%\DrumWizard\server.log`, rotated at about 5 MB with 3 files kept (`server.log`, `.1`, `.2`); set `DRUMWIZARD_LOG` to move it. The default host stays `127.0.0.1`; only pass another one if you want other devices to reach it. Remove with `scripts\uninstall-autostart.ps1` (also stops the running server). If you move the project folder, run the install script again.
+
+`GET /health` returns `{status, version, uptime_s, jobs: {total, done, error, ...}, drumsep, cuda, gpu}` for a quick check, e.g. `curl http://127.0.0.1:8765/health`.
 
 ## Performance (GPU)
 
