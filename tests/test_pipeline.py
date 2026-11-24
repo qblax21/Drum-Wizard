@@ -30,3 +30,13 @@ def test_synthetic_beat(tmp_path):
     notes = [m.note for m in mid.tracks[0] if m.type == "note_on"]
     assert notes == [36, 42, 38, 42] * 2
     assert (tmp_path / "o" / "samples" / "kick.wav").exists()
+
+
+def test_pick_device_falls_back_to_cpu_with_a_message(capsys):
+    from types import SimpleNamespace
+    from drumwizard.stems import pick_device
+    cpu_torch = SimpleNamespace(cuda=SimpleNamespace(is_available=lambda: False), version=SimpleNamespace(cuda=None))
+    assert pick_device(cpu_torch) == "cpu"
+    assert "CUDA not available" in capsys.readouterr().out
+    gpu_torch = SimpleNamespace(cuda=SimpleNamespace(is_available=lambda: True), version=SimpleNamespace(cuda="12.6"))
+    assert pick_device(gpu_torch) == "cuda"

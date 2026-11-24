@@ -43,6 +43,19 @@ Start-ScheduledTask -TaskName DrumWizardUI                                      
 ```
 The server runs hidden as task `DrumWizardUI`, restarts 30 s after it stops (e.g. the Tailscale address was not up yet), and logs to `%LOCALAPPDATA%\DrumWizard\server.log`. The default host stays `127.0.0.1`; only pass another one if you want other devices to reach it. Remove with `scripts\uninstall-autostart.ps1`. If you move the project folder, run the install script again.
 
+## Performance (GPU)
+
+Demucs uses CUDA when torch sees a GPU; otherwise it falls back to the CPU and prints/logs a warning saying why (a CPU-only torch build, or no usable driver). Each run prints `[drumwizard] Demucs {...}` with the device, separation seconds and peak VRAM.
+
+Measured on the dev PC (RTX 3060 12 GB, torch 2.14 + CUDA 12.6), one 3 min 33 s song (213 s of audio), `htdemucs`, DrumSep off:
+
+| | Demucs separation | Whole pipeline (incl. model load, MP3 decode, hit detection, samples) | Peak VRAM (torch allocated) |
+|---|---|---|---|
+| first run | 17.4 s (about 12x real time) | 50 s | 549 MB |
+| warm run | 12.6 s (about 17x real time) | 25 s | 549 MB |
+
+CPU timing was not measured. Hit counts differ by a few between runs of the same file (1410 vs 1406) because GPU results are not bit-identical.
+
 ## Tests
 
 `pytest -q` runs everything. Tests marked `slow` (real Demucs / DrumSep models, downloads) are skipped unless you run `pytest -m slow`; CI runs `pytest -q -m "not slow"` (see `.github/workflows/ci.yml`).

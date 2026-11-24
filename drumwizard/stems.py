@@ -1,10 +1,24 @@
 """Stage 1: isolate the drum stem from a full mix using Demucs."""
+import logging
+import time
 from pathlib import Path
 
 import numpy as np
 import soundfile as sf
 
 SR = 44100
+log = logging.getLogger("drumwizard")
+LAST_STATS: dict = {}   # device, seconds, peak_vram_mb, audio_seconds of the latest separate_drums run
+
+
+def pick_device(torch) -> str:
+    """'cuda' when torch sees a GPU, else 'cpu' with a clear message on why (slow: minutes per song)."""
+    if torch.cuda.is_available():
+        return "cuda"
+    why = "this torch build has no CUDA support (CPU-only wheel)" if torch.version.cuda is None else "no usable NVIDIA GPU/driver found"
+    log.warning("CUDA is not available (%s): running Demucs on the CPU, which is much slower.", why)
+    print(f"[drumwizard] WARNING: CUDA not available ({why}); Demucs runs on the CPU and will be slow.", flush=True)
+    return "cpu"
 
 
 def separate_drums(song: str | Path, model: str = "htdemucs") -> tuple[np.ndarray, int]:
@@ -22,9 +36,19 @@ def separate_drums(song: str | Path, model: str = "htdemucs") -> tuple[np.ndarra
     wav = AudioFile(str(song)).read(streams=0, samplerate=m.samplerate, channels=m.audio_channels)
     ref = wav.mean(0)
     wav = (wav - ref.mean()) / ref.std()
-    device = "cuda" if torch.cuda.is_available() else "cpu"
+    device = pick_device(torch)
+    if device == "cuda":
+        torch.cuda.reset_peak_memory_stats()
+    t0 = time.perf_counter()
     with torch.no_grad():
         out = apply_model(m, wav[None], device=device, split=True, progress=True)[0]
+        if device == "cuda":
+            torch.cuda.synchronize()
+    LAST_STATS.clear()
+    LAST_STATS.update(device=device, seconds=round(time.perf_counter() - t0, 2), audio_seconds=round(wav.shape[-1] / m.samplerate, 1),
+                      gpu=torch.cuda.get_device_name(0) if device == "cuda" else None,
+                      peak_vram_mb=round(torch.cuda.max_memory_allocated() / 2**20) if device == "cuda" else None)
+    print(f"[drumwizard] Demucs {LAST_STATS}", flush=True)
     out = out * ref.std() + ref.mean()
     drums = out[m.sources.index("drums")].mean(0).cpu().numpy()
     return drums, m.samplerate
