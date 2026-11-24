@@ -13,6 +13,8 @@ def main(argv=None):
     ap.add_argument("-o", "--out", default="out")
     ap.add_argument("--stem", action="store_true", help="input is already an isolated drum stem")
     ap.add_argument("--drumsep", action="store_true", help="split the drum stem into pieces with DrumSep (needs the drumsep extra)")
+    ap.add_argument("--layers", action="store_true",
+                    help="also write a multi-sample kit (velocity layers + round-robin) with an .sfz, to <out>/kit/")
     a = ap.parse_args(argv)
 
     from .pieces import Hit
@@ -26,6 +28,13 @@ def main(argv=None):
     for h in hits:
         counts[h.piece] = counts.get(h.piece, 0) + 1
     print(f"{len(hits)} hits @ {bpm:.0f} bpm: {counts}")
+    if a.layers:
+        import soundfile as sf
+        from .drumsep import load_sources
+        from .kit import write_kit
+        y, sr = sf.read(str(out / "drums.wav"), dtype="float32")
+        regions = write_kit(y, sr, hits, out / "kit", load_sources(out / "stems") if res["drumsep"] else None)
+        print(f"Kit: {out / 'kit' / 'kit.sfz'}  ({sum(len(r) for r in regions.values())} regions on {len(regions)} notes)")
     print(f"MIDI: {out / 'drums.mid'}  samples: {[p.name for p in paths.values()]}")
 
 

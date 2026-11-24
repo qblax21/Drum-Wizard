@@ -183,6 +183,15 @@ def _clean(raw: list[dict], job: dict) -> list[Hit]:
         raise HTTPException(422, str(e))
 
 
+def _edited(job: dict, job_id: str, raw_hits: list[dict]):
+    """(audio, sr, per-piece stems or None, hits with valid slices) for a hit list the client edited."""
+    from .drumsep import load_sources
+    out = WORK / job_id / "out"
+    y, sr = sf.read(str(out / "drums.wav"), dtype="float32")
+    sources = load_sources(out / "stems")
+    return y, sr, sources, reslice(_clean(raw_hits, job), sr, len(y), grouped=bool(sources))
+
+
 class SamplesReq(BaseModel):
     hits: list[dict]
 
@@ -194,10 +203,7 @@ def rebuild_samples(job_id: str, req: SamplesReq):
     Returns the pieces that have a sample and the hit list with slices fixed for moved/new hits."""
     job = _job(job_id)
     out = WORK / job_id / "out"
-    y, sr = sf.read(str(out / "drums.wav"), dtype="float32")
-    from .drumsep import load_sources
-    sources = load_sources(out / "stems")
-    hits = reslice(_clean(req.hits, job), sr, len(y), grouped=bool(sources))
+    y, sr, sources, hits = _edited(job, job_id, req.hits)
     for old in (out / "samples").glob("*.wav"):
         old.unlink()
     paths = write_samples(y, sr, hits, out / "samples", sources)
@@ -221,6 +227,31 @@ def midi(job_id: str, req: MidiReq):
     buf.write(tmp.read_bytes())
     return Response(buf.getvalue(), media_type="audio/midi",
                     headers={"Content-Disposition": 'attachment; filename="drums.mid"'})
+
+
+class KitReq(BaseModel):
+    notes: dict[str, int] = {}
+    hits: list[dict] | None = None
+
+
+@app.post("/api/jobs/{job_id}/kit")
+def kit(job_id: str, req: KitReq):
+    """Velocity-layer kit as a zip: kit.sfz plus samples/*.wav (soft/med/hard, round-robin), mapped to the MIDI notes."""
+    import zipfile
+    from .kit import write_kit
+    job = _job(job_id)
+    y, sr, sources, hits = _edited(job, job_id, req.hits if req.hits is not None else job["hits"])
+    notes = {**GM_NOTES, **{k: max(0, min(127, v)) for k, v in req.notes.items()}}
+    d = WORK / job_id / "kit"
+    shutil.rmtree(d, ignore_errors=True)
+    write_kit(y, sr, hits, d, sources, notes, name=Path(job.get("name") or "kit").stem)
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for f in sorted(d.rglob("*")):
+            if f.is_file():
+                z.write(f, f.relative_to(d).as_posix())
+    return Response(buf.getvalue(), media_type="application/zip",
+                    headers={"Content-Disposition": 'attachment; filename="drumwizard-kit.zip"'})
 
 
 app.mount("/", StaticFiles(directory=Path(__file__).parent / "static", html=True), name="ui")

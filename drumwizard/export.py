@@ -88,6 +88,36 @@ def _cut_reattack(seg: np.ndarray, sr: int) -> np.ndarray:
     return seg[: max(late[0] - int(0.004 * sr), 32)] if late else seg
 
 
+def finish_sample(seg: np.ndarray, piece: str, sr: int) -> np.ndarray:
+    """Copy of a cut slice with its quiet tail dropped, a short fade-out and peak normalised to 1."""
+    seg = seg.copy()
+    loud = np.nonzero(np.abs(seg) > TAIL_DB.get(piece, 0.003) * (np.abs(seg).max() + 1e-12))[0]   # drop the quiet tail
+    seg = seg[: min(len(seg), int(loud[-1]) + int(0.02 * sr))] if len(loud) else seg
+    fade = min(len(seg), int(0.03 * sr))
+    if fade:
+        seg[-fade:] *= np.cos(np.linspace(0, np.pi / 2, fade)) ** 2
+    seg /= np.abs(seg).max() + 1e-12
+    return seg
+
+
+def slice_cutter(y: np.ndarray, sr: int, hits: list[Hit], sources: dict[str, np.ndarray] | None = None):
+    """(room, slice_of): room[i] = (another piece lands on hit i, samples before the next hit limits it);
+    slice_of(i) = hit i's raw audio, cut where its room or the piece's maximum length ends (cached)."""
+    # separate stems: other pieces are not bleed, so only the piece's own next onset (hit.end) limits a sample
+    room = [(False, h.end - h.start) for h in hits] if sources else _room(hits, sr)
+    cut: dict[int, np.ndarray] = {}
+
+    def slice_of(i):
+        if i not in cut:
+            h = hits[i]
+            src = sources.get(h.piece, y) if sources else y
+            seg = src[h.start:h.start + min(max(room[i][1], 32), int(SAMPLE_MAX.get(h.piece, 1.5) * sr))]
+            cut[i] = _cut_reattack(seg, sr) if h.piece in NO_REATTACK else seg
+        return cut[i]
+
+    return room, slice_of
+
+
 def write_samples(y: np.ndarray, sr: int, hits: list[Hit], out_dir: str | Path,
                   sources: dict[str, np.ndarray] | None = None) -> dict[str, Path]:
     """Save the cleanest hit of each piece as a one-shot WAV.
@@ -99,20 +129,7 @@ def write_samples(y: np.ndarray, sr: int, hits: list[Hit], out_dir: str | Path,
     """
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    # separate stems: other pieces are not bleed, so only the piece's own next onset (hit.end) limits a sample
-    room = [(False, h.end - h.start) for h in hits] if sources else _room(hits, sr)
-
-    def source(h):
-        return sources.get(h.piece, y) if sources else y
-
-    cut: dict[int, np.ndarray] = {}
-
-    def slice_of(i):
-        if i not in cut:
-            h = hits[i]
-            seg = source(h)[h.start:h.start + min(max(room[i][1], 32), int(SAMPLE_MAX.get(h.piece, 1.5) * sr))]
-            cut[i] = _cut_reattack(seg, sr) if h.piece in NO_REATTACK else seg
-        return cut[i]
+    room, slice_of = slice_cutter(y, sr, hits, sources)
 
     def score(i):
         h, stacked = hits[i], room[i][0]
@@ -129,13 +146,7 @@ def write_samples(y: np.ndarray, sr: int, hits: list[Hit], out_dir: str | Path,
     paths = {}
     for key, i in best.items():
         h = hits[i]
-        seg = slice_of(i).copy()
-        loud = np.nonzero(np.abs(seg) > TAIL_DB.get(h.piece, 0.003) * (np.abs(seg).max() + 1e-12))[0]   # drop the quiet tail
-        seg = seg[: min(len(seg), int(loud[-1]) + int(0.02 * sr))] if len(loud) else seg
-        fade = min(len(seg), int(0.03 * sr))
-        if fade:
-            seg[-fade:] *= np.cos(np.linspace(0, np.pi / 2, fade)) ** 2
-        seg /= np.abs(seg).max() + 1e-12
+        seg = finish_sample(slice_of(i), h.piece, sr)
         p = out_dir / f"{key}.wav"
         sf.write(str(p), seg, sr)
         paths[key] = p

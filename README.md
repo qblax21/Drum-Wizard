@@ -16,6 +16,8 @@ drumwizard drums.wav --stem -o out  # skip Demucs if you already have a drum ste
 drumwizard-ui                        # web UI (pip install -e '.[server]')
 ```
 
+**Layered kit (optional).** The default export is one one-shot per piece in `out/samples/`. Add `--layers` (CLI) or press "Download layered kit" (UI) to also get `kit/kit.sfz` + `kit/samples/`: per MIDI note up to 3 velocity layers (soft / med / hard, the terciles of that note's hit velocities, merged when closer than 10 velocity steps) and up to 3 round-robin samples per layer. Only clean hits are used (nothing else on the attack, enough room before the next hit); a note with no clean hit still gets its best one. The `.sfz` maps them to the same notes as the `.mid` (ride keeps 51, split cymbals follow the UI mapping, toms by pitch slot), plays one-shot, and chokes an open hat when a closed hat plays. Layers with fewer samples repeat them so every layer cycles in step (`seq_length` / `seq_position`). Open it in any SFZ player (sfizz, Sforzando, ...).
+
 ## Web UI
 
 `drumwizard-ui` serves http://127.0.0.1:8765 (this PC only). `--host 0.0.0.0` or a Tailscale address makes it reachable from other devices; `--port` changes the port.
