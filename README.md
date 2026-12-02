@@ -28,6 +28,14 @@ drumwizard eval drums.mid --audio song.mp3      # a corrected .mid works as trut
 ```
 prints precision, recall and F1 per piece and for onsets alone (a detected hit counts when its onset is within +-20 ms of a true one, `--tol-ms` to change), the macro F1, and which pieces were confused with which (e.g. `tom -> kick x12`). Hits are paired one-to-one, nearest first; `--json out.json` also writes the full confusion matrix.
 
+**Play it from an e-drum kit.** `pip install -e '.[live]'`, then
+```
+drumwizard live --list                      # MIDI input ports
+drumwizard live out\kit --port 1            # layered kit (kit.sfz from --layers or the UI zip)
+drumwizard live out\samples --port 1        # or one sample per piece
+```
+One audio stream runs the whole time and mixes a pool of 32 voices (`--voices`), so hits ring out and overlap; when all are busy the oldest fades out in 2 ms. A layered kit plays its velocity layers and round-robin takes; a closed (42) or pedal (44) hi-hat chokes a ringing open hi-hat (46) with a 5 ms fade. Blocks are 64 frames (`--blocksize`). The audio API is picked for low latency: ASIO when available, else shared WASAPI on Windows (22 ms output latency measured on the dev PC; the default MME was ~90 ms and stalled with small blocks; `--api wdm-ks` gave 10 ms but stalled after a few blocks there). The kit is resampled to the device's own rate. Not yet tried with a real e-drum kit.
+
 ## Web UI
 
 `drumwizard-ui` serves http://127.0.0.1:8765 (this PC only). `--host 0.0.0.0` or a Tailscale address makes it reachable from other devices; `--port` changes the port.
@@ -84,4 +92,4 @@ CPU timing was not measured.
   The next upgrade is a learned model (e.g. a DrumSep-style per-piece separator) behind `classify_hit`.
 - Done: local web UI (`drumwizard-ui`, then open http://127.0.0.1:8765): upload, hit timeline with playback, select a hit to reassign it to another piece or delete it (keys 1-9, Del), add a missed hit, move a hit in 5 ms steps, audition samples, per-piece MIDI note map, MIDI download, and live kit triggering through browser Web MIDI (Chrome/Edge).
 - Cymbals: stay one "Cymbal / crash" piece by default. If 2-3 clearly different cymbals are detected (by brightness and decay), the UI offers a "Split cymbals" toggle giving each its own lane, sample and MIDI note (49, 57, 51). 51 is also the ride's note, so when a ride exists (DrumSep finds one) the split cymbals are crashes only: 49, 57 and 52 (china; 55 is the next free crash note).
-- Not built yet: a packaged desktop shell (Tauri/Electron), `live.py` and Web MIDI untested without hardware.
+- Not built yet: a packaged desktop shell (Tauri/Electron). `drumwizard live` (mixer unit-tested, audio output checked on the dev PC) and Web MIDI are untested with a real e-drum kit.

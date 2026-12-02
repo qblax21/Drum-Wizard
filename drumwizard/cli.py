@@ -35,11 +35,32 @@ def eval_main(argv):
     return r
 
 
+def live_main(argv):
+    from . import live
+    ap = argparse.ArgumentParser(prog="drumwizard live", description="Play the kit from an e-drum kit's MIDI (needs the live extra).")
+    ap.add_argument("kit", nargs="?", help="kit.sfz (or its folder) from --layers, or a samples folder")
+    ap.add_argument("--list", action="store_true", help="list MIDI input ports and exit")
+    ap.add_argument("--port", type=int, default=0, help="MIDI input port number (see --list)")
+    ap.add_argument("--voices", type=int, default=live.VOICES, help=f"voices that can sound at once (default {live.VOICES})")
+    ap.add_argument("--blocksize", type=int, default=live.BLOCKSIZE, help=f"audio frames per block (default {live.BLOCKSIZE})")
+    ap.add_argument("--device", help="audio output device (name or number, see python -m sounddevice)")
+    ap.add_argument("--api", help="audio host API, e.g. wasapi, wdm-ks, asio (default: lowest-latency one that opens)")
+    a = ap.parse_args(argv)
+    if a.list or not a.kit:
+        for i, name in enumerate(live.list_ports()):
+            print(f"{i}: {name}")
+        return
+    dev = int(a.device) if a.device and a.device.isdigit() else a.device
+    live.run(a.kit, a.port, a.voices, a.blocksize, dev, a.api)
+
+
 def main(argv=None):
     import sys
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv and argv[0] == "eval":
         return eval_main(argv[1:])
+    if argv and argv[0] == "live":
+        return live_main(argv[1:])
     ap = argparse.ArgumentParser(prog="drumwizard")
     ap.add_argument("input", help="song file (or a drum stem with --stem)")
     ap.add_argument("-o", "--out", default="out")
