@@ -13,6 +13,8 @@ future model licenses).
 - `drumwizard/pipeline.py`: `run_pipeline()` used by both CLI and server.
 - `drumwizard/edit.py`: validates a hit list edited in the UI (`clean_hits`) and re-slices moved/new hits (`reslice`); `drumwizard/jobs.py`: on-disk job storage (`job.json` per job folder), reload after restart, 7-day cleanup, upload cap (env vars in README).
 - `drumwizard/server.py` + `static/index.html`: FastAPI backend and single-page vanilla-JS UI (`drumwizard-ui` -> http://127.0.0.1:8765).
+- `drumwizard/evaluate.py` + `truth.py`: `drumwizard eval` (P/R/F1 per piece, +-20 ms, confusions); truth.json saved from the UI under the training dir.
+- `drumwizard/learn.py`: optional RandomForest hit classifier (`drumwizard train`, `--classifier`, env DRUMWIZARD_CLASSIFIER) replacing classify_hit/DrumSep; detect_hits(y, sr, classifier).
 - `drumwizard/live.py`: `drumwizard live`; one OutputStream + voice-pool `Mixer` (32 voices, chokes, velocity layers / round-robin from kit.sfz). Mixer unit-tested; audio output checked on the dev PC (WASAPI 22 ms); **untested with a real e-drum kit**. The UI also does kit triggering via browser Web MIDI (Chrome/Edge).
 - `tests/`: synthetic-audio tests (pytest). Run `pytest -q` (tests marked `slow` use the real Demucs/DrumSep models and are skipped by default; `pytest -m slow` runs them).
 

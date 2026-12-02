@@ -1,5 +1,6 @@
 """Local web UI backend. Run: drumwizard-ui  (serves http://127.0.0.1:8765)"""
 import io
+import os
 import shutil
 import threading
 import time
@@ -145,7 +146,8 @@ def health():
     return {"status": "ok", "version": _version(), "uptime_s": round(time.time() - STARTED, 1),
             "jobs": {"total": sum(by_status.values()), **by_status},
             "drumsep": importlib.util.find_spec("mdxnet_infer") is not None,
-            "cuda": _cuda()["available"], "gpu": _cuda()["gpu"]}
+            "cuda": _cuda()["available"], "gpu": _cuda()["gpu"],
+            "classifier": os.environ.get("DRUMWIZARD_CLASSIFIER") or None}
 
 
 @app.get("/api/features")

@@ -174,7 +174,8 @@ def assign_tom_variants(y: np.ndarray, sr: int, hits: list[Hit]) -> int:
     return k
 
 
-def detect_hits(y: np.ndarray, sr: int) -> list[Hit]:
+def onset_segments(y: np.ndarray, sr: int) -> list[tuple[int, int, int]]:
+    """(start, end, velocity) of every full-band onset: the slices the classifier sees."""
     # pad so a hit at t=0 still has a pre-roll for the detector
     pad = int(0.1 * sr)
     onsets = librosa.onset.onset_detect(
@@ -183,17 +184,30 @@ def detect_hits(y: np.ndarray, sr: int) -> list[Hit]:
     lead = int(0.003 * sr)
     starts = np.maximum(onsets - pad - lead, 0)
     peak = np.abs(y).max() + 1e-12
-    hits = []
+    out = []
     for i, s in enumerate(starts):
         nxt = starts[i + 1] if i + 1 < len(starts) else len(y)
         e = min(nxt, s + int(1.5 * sr))
-        seg = y[s:e]
-        if len(seg) < 32:
+        if e - s < 32:
             continue
-        amp = np.abs(seg[: int(0.05 * sr)]).max() / peak
-        vel = int(np.clip(round(20 + 107 * amp ** 0.7), 1, 127))
-        hits.append(Hit(float(s / sr), classify_hit(seg, sr), vel, int(s), int(e)))
-    hits = _add_top_layer(y, sr, hits, peak)
+        amp = np.abs(y[s:s + int(0.05 * sr)]).max() / peak
+        out.append((int(s), int(e), int(np.clip(round(20 + 107 * amp ** 0.7), 1, 127))))
+    return out
+
+
+def detect_hits(y: np.ndarray, sr: int, classifier=None) -> list[Hit]:
+    """Find and label every hit. `classifier` (a learn.HitClassifier) replaces `classify_hit` for the full-band
+    hits; it may also reject an onset (label None). The >6 kHz top layer keeps its rule-based hat/cymbal check."""
+    segs = onset_segments(y, sr)
+    if classifier is not None:
+        labels = classifier.predict([y[s:e] for s, e, _ in segs], sr, [v for _, _, v in segs])
+    else:
+        labels = [classify_hit(y[s:e], sr) for s, e, _ in segs]
+    hits = [Hit(float(s / sr), lab, v, s, e) for (s, e, v), lab in zip(segs, labels) if lab is not None]
+    rejected = [s / sr for (s, _, _), lab in zip(segs, labels) if lab is None]
+    peak = np.abs(y).max() + 1e-12
+    if classifier is None or classifier.info.get("top_layer", True):
+        hits = _add_top_layer(y, sr, hits, peak, rejected)
     hits = _suppress_cymbal_tails(y, sr, hits)
     assign_cymbal_variants(y, sr, hits)
     assign_tom_variants(y, sr, hits)
@@ -211,9 +225,10 @@ def _hp(y: np.ndarray, sr: int) -> np.ndarray:
     return sosfilt(butter(4, HP_HZ, "hp", fs=sr, output="sos"), y)
 
 
-def _add_top_layer(y: np.ndarray, sr: int, hits: list[Hit], peak: float) -> list[Hit]:
+def _add_top_layer(y: np.ndarray, sr: int, hits: list[Hit], peak: float, rejected: list[float] = ()) -> list[Hit]:
     """Full-band detection labels a hat/cymbal hit under a kick or tom as that drum, or misses it.
-    Detect onsets in the >6 kHz band and add hat/cymbal hits the full-band pass did not already report."""
+    Detect onsets in the >6 kHz band and add hat/cymbal hits the full-band pass did not already report.
+    Onsets a trained classifier rejected (`rejected`, seconds) are not added back."""
     yh = _hp(y, sr)
     hp_peak = np.abs(yh).max() + 1e-12
     pad = int(0.1 * sr)
@@ -226,6 +241,8 @@ def _add_top_layer(y: np.ndarray, sr: int, hits: list[Hit], peak: float) -> list
     for i, s in enumerate(starts):
         t = s / sr
         near = np.nonzero(np.abs(times - t) < COINCIDE)[0] if len(times) else []
+        if any(abs(r - t) < COINCIDE for r in rejected):
+            continue
         if any(hits[j].piece in ("snare", "hihat_closed", "hihat_open", "cymbal") for j in near):
             continue   # already a hat/cymbal, or snare wires: not a separate hat
         nxt = starts[i + 1] if i + 1 < len(starts) else len(y)

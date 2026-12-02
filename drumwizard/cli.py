@@ -22,11 +22,12 @@ def eval_main(argv):
     ap.add_argument("--drumsep", action="store_true", help="detect with DrumSep (needs the drumsep extra)")
     ap.add_argument("--tol-ms", type=float, default=TOL * 1000, help="onset tolerance in ms (default 20)")
     ap.add_argument("--json", help="also write the full result (incl. confusion matrix) to this file")
+    ap.add_argument("--classifier", help="score a trained model (drumwizard train) instead of the rules")
     a = ap.parse_args(argv)
     t = load_truth(a.truth)
     src, is_stem = (Path(a.audio), a.stem) if a.audio else t.audio_for(a.full)
     with tempfile.TemporaryDirectory(prefix="drumwizard-eval-") as d:
-        res = run_pipeline(src, d, is_stem, a.drumsep)
+        res = run_pipeline(src, d, is_stem, a.drumsep, a.classifier or False)
     pred = [Hit(**h) for h in res["hits"]]
     r = evaluate(t.hits, pred, a.tol_ms / 1000)
     print(format_report(r, f"{Path(a.truth).name} on {src.name}"))
@@ -54,11 +55,34 @@ def live_main(argv):
     live.run(a.kit, a.port, a.voices, a.blocksize, dev, a.api)
 
 
+def train_main(argv):
+    from .learn import format_train_report, train
+    from .truth import load_truth, training_dir
+    ap = argparse.ArgumentParser(prog="drumwizard train", description="Train the in-house hit classifier on your corrected hits.")
+    ap.add_argument("truth", nargs="*", help="truth.json files or folders holding them (default: every saved training example)")
+    ap.add_argument("-o", "--out", default="classifier.joblib", help="model file to write (default classifier.joblib)")
+    ap.add_argument("--full", action="store_true", help="run Demucs on the original songs instead of the saved drum stems")
+    a = ap.parse_args(argv)
+    paths = []
+    for p in (a.truth or [training_dir()]):
+        p = Path(p)
+        paths += sorted(p.rglob("truth.json")) if p.is_dir() else [p]
+    if not paths:
+        raise SystemExit(f"no truth.json found (save corrected songs with the UI's 'Save as training example' first)")
+    model, rep = train([load_truth(p) for p in paths], a.full)
+    model.save(a.out)
+    print(format_train_report(rep))
+    print(f"Model: {a.out}  (use it with --classifier {a.out}, or set DRUMWIZARD_CLASSIFIER for the web UI)")
+    return rep
+
+
 def main(argv=None):
     import sys
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv and argv[0] == "eval":
         return eval_main(argv[1:])
+    if argv and argv[0] == "train":
+        return train_main(argv[1:])
     if argv and argv[0] == "live":
         return live_main(argv[1:])
     ap = argparse.ArgumentParser(prog="drumwizard")
@@ -71,10 +95,12 @@ def main(argv=None):
     ap.add_argument("--strength", type=float, default=100.0, help="quantize strength 0-100 %% (default 100)")
     ap.add_argument("--layers", action="store_true",
                     help="also write a multi-sample kit (velocity layers + round-robin) with an .sfz, to <out>/kit/")
+    ap.add_argument("--classifier", help="label hits with a model from `drumwizard train` instead of the rules / DrumSep "
+                                         "(default: the DRUMWIZARD_CLASSIFIER setting)")
     a = ap.parse_args(argv)
 
     from .pieces import Hit
-    res = run_pipeline(a.input, a.out, a.stem, a.drumsep)
+    res = run_pipeline(a.input, a.out, a.stem, a.drumsep, a.classifier)
     out = Path(a.out)
     hits = [Hit(**h) for h in res["hits"]]
     bpm = res["bpm"]
