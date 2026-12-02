@@ -56,3 +56,15 @@ def test_undo_of_a_delete_and_a_move_restores_slices(tmp_path):
         assert _samples(base, jid, moved)["hits"] != a
         assert _samples(base, jid, deleted)["hits"] != a
         assert _samples(base, jid, original)["hits"] == a     # undo both steps
+
+
+def test_save_truth_keeps_the_corrected_hits_with_the_audio(tmp_path, monkeypatch):
+    from drumwizard.truth import load_truth
+    monkeypatch.setenv("DRUMWIZARD_TRAINING", str(tmp_path / "training"))
+    with _serve(PORT + 13) as base:
+        jid, j = _make_job(base, tmp_path)
+        hits = [dict(h) for h in j["hits"]][:3]
+        hits[0]["piece"] = "tom"
+        d = json.load(_post(f"{base}/api/jobs/{jid}/truth", {"hits": hits}))
+    t = load_truth(d["path"])
+    assert d["hits"] == 3 and t.hits[0].piece == "tom" and t.stem.exists() and t.audio.exists()

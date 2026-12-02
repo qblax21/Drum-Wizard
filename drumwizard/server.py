@@ -97,7 +97,7 @@ def create_job(file: UploadFile = File(...), is_stem: bool = Form(False), drumse
     src = d / ("input" + Path(file.filename or "x.wav").suffix)
     with src.open("wb") as out:
         shutil.copyfileobj(file.file, out)
-    JOBS[job_id] = {"status": "queued", "name": file.filename, "created": time.time()}
+    JOBS[job_id] = {"status": "queued", "name": file.filename, "created": time.time(), "is_stem": is_stem}
     save_job(WORK, job_id, JOBS[job_id])
     threading.Thread(target=_run, args=(job_id, src, is_stem, drumsep), daemon=True).start()
     return {"id": job_id}
@@ -238,6 +238,20 @@ def midi(job_id: str, req: MidiReq):
     buf.write(tmp.read_bytes())
     return Response(buf.getvalue(), media_type="audio/midi",
                     headers={"Content-Disposition": 'attachment; filename="drums.mid"'})
+
+
+class TruthReq(BaseModel):
+    hits: list[dict]
+
+
+@app.post("/api/jobs/{job_id}/truth")
+def save_truth(job_id: str, req: TruthReq):
+    """Keep the corrected hit list with its audio as a training / evaluation example (not expired like jobs are)."""
+    from .truth import save_example
+    job = _job(job_id)
+    hits = _clean(req.hits, job)
+    path = save_example(WORK / job_id, job, hits)
+    return {"path": str(path), "hits": len(hits)}
 
 
 class KitReq(BaseModel):

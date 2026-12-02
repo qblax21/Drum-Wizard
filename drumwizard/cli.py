@@ -8,7 +8,38 @@ from .tempo import GRIDS, Quantize, TempoMap
 from .pipeline import run_pipeline
 
 
+def eval_main(argv):
+    import json
+    import tempfile
+    from .evaluate import TOL, evaluate, format_report
+    from .pieces import Hit
+    from .truth import load_truth
+    ap = argparse.ArgumentParser(prog="drumwizard eval", description="Re-run detection on a song and score it against your corrected hits.")
+    ap.add_argument("truth", help="corrected hits: a truth.json saved from the UI (or a hit-list JSON, or a .mid)")
+    ap.add_argument("--audio", help="song or drum stem to run on (default: the audio saved next to the truth file)")
+    ap.add_argument("--stem", action="store_true", help="--audio is already an isolated drum stem")
+    ap.add_argument("--full", action="store_true", help="run Demucs on the original song instead of the saved drum stem")
+    ap.add_argument("--drumsep", action="store_true", help="detect with DrumSep (needs the drumsep extra)")
+    ap.add_argument("--tol-ms", type=float, default=TOL * 1000, help="onset tolerance in ms (default 20)")
+    ap.add_argument("--json", help="also write the full result (incl. confusion matrix) to this file")
+    a = ap.parse_args(argv)
+    t = load_truth(a.truth)
+    src, is_stem = (Path(a.audio), a.stem) if a.audio else t.audio_for(a.full)
+    with tempfile.TemporaryDirectory(prefix="drumwizard-eval-") as d:
+        res = run_pipeline(src, d, is_stem, a.drumsep)
+    pred = [Hit(**h) for h in res["hits"]]
+    r = evaluate(t.hits, pred, a.tol_ms / 1000)
+    print(format_report(r, f"{Path(a.truth).name} on {src.name}"))
+    if a.json:
+        Path(a.json).write_text(json.dumps(r, indent=1), encoding="utf-8")
+    return r
+
+
 def main(argv=None):
+    import sys
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and argv[0] == "eval":
+        return eval_main(argv[1:])
     ap = argparse.ArgumentParser(prog="drumwizard")
     ap.add_argument("input", help="song file (or a drum stem with --stem)")
     ap.add_argument("-o", "--out", default="out")

@@ -20,6 +20,14 @@ drumwizard-ui                        # web UI (pip install -e '.[server]')
 
 **Tempo and quantize.** The tempo comes from librosa beat tracking on the drum audio. The `.mid` carries it as a tempo map (one tempo event per real change; wobble under 3 % is ignored, the lead-in before the first beat is tuned so the first beat lands on a whole beat), and every note keeps its real time through that map, so the file stays in sync with the audio and a DAW's grid follows the song. Quantizing is off by default: `--quantize 16|32` (1/16 or 1/32 notes) with `--strength 0-100` (default 100) in the CLI, or the "Quantize MIDI" controls in the UI. It only moves the MIDI notes; hit times, samples and the layered kit are never quantized. Two hits of the same note that snap onto the same grid line keep the louder one.
 
+**Evaluate against your corrections.** After fixing a song's hits in the UI, press "Save as training example": the song, its drum stem and the corrected hit list are kept under `%LOCALAPPDATA%\DrumWizard\training\<song>\truth.json` (set `DRUMWIZARD_TRAINING` to move it; these are never expired like jobs). Then
+```
+drumwizard eval path\to\truth.json            # re-detect on the saved drum stem
+drumwizard eval truth.json --full               # re-run Demucs on the original song too
+drumwizard eval drums.mid --audio song.mp3      # a corrected .mid works as truth as well
+```
+prints precision, recall and F1 per piece and for onsets alone (a detected hit counts when its onset is within +-20 ms of a true one, `--tol-ms` to change), the macro F1, and which pieces were confused with which (e.g. `tom -> kick x12`). Hits are paired one-to-one, nearest first; `--json out.json` also writes the full confusion matrix.
+
 ## Web UI
 
 `drumwizard-ui` serves http://127.0.0.1:8765 (this PC only). `--host 0.0.0.0` or a Tailscale address makes it reachable from other devices; `--port` changes the port.

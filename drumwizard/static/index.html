@@ -88,6 +88,7 @@ td input[type=number]{width:70px;padding:4px 6px;background:var(--bg);border:1px
         <select id="qGrid"><option value="">Off</option><option value="16">1/16</option><option value="32">1/32</option></select>
         <input id="qStr" type="range" min="0" max="100" value="100" style="width:90px" disabled><span id="qOut" style="min-width:3.2em">100%</span></label>
       <button id="dl">Download MIDI file</button>
+      <button id="saveTruth" class="ghost" title="Keep this song with your corrected hits as a training / evaluation example (drumwizard eval, drumwizard train)">Save as training example</button>
       <button id="dlKit" class="ghost" title="Up to 3 velocity layers x 3 round-robin samples per note, with an .sfz for any SFZ sampler">Download layered kit (.sfz zip)</button>
       <span style="color:var(--mute);font-size:13px">Notes here are used for the .mid file and for matching your kit below.</span>
     </div>
@@ -379,6 +380,17 @@ $('dl').onclick=async()=>{
   if(!r.ok){alert('Could not build the MIDI file: '+((await r.json().catch(()=>({}))).detail||r.status));return}
   const a=document.createElement('a');a.href=URL.createObjectURL(await r.blob());
   a.download=(job.name||'drums').replace(/\.[^.]+$/,'')+'-drums.mid';a.click();
+};
+
+$('saveTruth').onclick=async()=>{
+  const b=$('saveTruth'),label=b.textContent;b.disabled=true;
+  try{
+    const r=await fetch(`/api/jobs/${job.id}/truth`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({hits})});
+    const d=await r.json().catch(()=>({}));
+    if(!r.ok)throw new Error(d.detail||r.status);
+    b.textContent='Saved '+d.hits+' hits';setTimeout(()=>{b.textContent=label},2500);
+  }catch(e){alert('Could not save: '+e.message);b.textContent=label}
+  b.disabled=false;
 };
 
 $('dlKit').onclick=async()=>{
