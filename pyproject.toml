@@ -10,7 +10,7 @@ separation = ["demucs", "torch", "torchaudio"]   # stage 1: song -> drum stem
 drumsep = ["mdxnet-infer"]                      # optional: split drums into kit pieces (weights licence unclear)
 live = ["python-rtmidi", "sounddevice"]          # play samples from an e-drum kit
 server = ["fastapi", "uvicorn", "python-multipart"]
-dev = ["pytest"]
+dev = ["pytest", "httpx2"]   # httpx2: starlette.testclient needs it
 
 [project.scripts]
 drumwizard = "drumwizard.cli:main"
