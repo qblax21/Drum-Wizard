@@ -34,3 +34,19 @@ def test_drumsep_splits_a_drum_clip_into_piece_stems(tmp_path):
     hits, sources = separate_and_detect(_clip(tmp_path), tmp_path / "stems")
     assert hits and {"kick", "snare"} <= set(sources)
     assert set(load_sources(tmp_path / "stems")) >= {"kick", "snare"}   # saved for later re-cutting
+
+
+def test_demucs_is_deterministic(tmp_path):
+    """Two real Demucs runs on the same audio give bit-identical drum stems (and so identical hits)."""
+    import numpy as np
+    import soundfile as sf
+    from drumwizard.stems import separate_drums
+    rng = np.random.default_rng(1)
+    sr = 44100
+    t = np.arange(sr * 8) / sr
+    y = 0.2 * np.sin(2 * np.pi * 110 * t) + 0.05 * rng.standard_normal(len(t))
+    y[::sr // 2] += 0.8
+    sf.write(tmp_path / "s.wav", np.stack([y, y], 1), sr)
+    a, _ = separate_drums(tmp_path / "s.wav")
+    b, _ = separate_drums(tmp_path / "s.wav")
+    assert np.array_equal(a, b)

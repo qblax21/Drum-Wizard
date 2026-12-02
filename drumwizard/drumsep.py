@@ -26,7 +26,9 @@ def separate_stems(drums_wav: str | Path, device: str | None = None) -> tuple[di
         from mdxnet_infer import separate
     except ImportError as e:
         raise RuntimeError("Install DrumSep support: pip install 'drumwizard[drumsep]'") from e
-    with tempfile.TemporaryDirectory(prefix="drumsep-") as d:
+    import torch
+    from .stems import deterministic
+    with tempfile.TemporaryDirectory(prefix="drumsep-") as d, deterministic(torch):
         paths = separate(drums_wav, d, "drumsep-6stem", device=device, progress=False)
         out: dict[str, np.ndarray] = {}
         for name, p in paths.items():

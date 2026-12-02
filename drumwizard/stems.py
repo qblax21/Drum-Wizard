@@ -1,5 +1,7 @@
 """Stage 1: isolate the drum stem from a full mix using Demucs."""
+import contextlib
 import logging
+import random
 import time
 from pathlib import Path
 
@@ -21,6 +23,26 @@ def pick_device(torch) -> str:
     return "cpu"
 
 
+SEED = 0
+
+
+@contextlib.contextmanager
+def deterministic(torch, seed: int = SEED):
+    """Same input, same drum stem. Demucs' `shifts` option averages over a random time shift drawn from Python's
+    `random` (the source of run-to-run differences), and GPU convolutions may pick different algorithms. Seed
+    everything and force deterministic kernels; the caller's random state is put back afterwards."""
+    state = random.getstate()
+    cudnn = (torch.backends.cudnn.deterministic, torch.backends.cudnn.benchmark)
+    random.seed(seed)
+    torch.manual_seed(seed)
+    torch.backends.cudnn.deterministic, torch.backends.cudnn.benchmark = True, False
+    try:
+        yield
+    finally:
+        torch.backends.cudnn.deterministic, torch.backends.cudnn.benchmark = cudnn
+        random.setstate(state)
+
+
 def separate_drums(song: str | Path, model: str = "htdemucs") -> tuple[np.ndarray, int]:
     """Return (mono drum audio, sample rate). Needs the `separation` extra."""
     try:
@@ -40,7 +62,7 @@ def separate_drums(song: str | Path, model: str = "htdemucs") -> tuple[np.ndarra
     if device == "cuda":
         torch.cuda.reset_peak_memory_stats()
     t0 = time.perf_counter()
-    with torch.no_grad():
+    with torch.no_grad(), deterministic(torch):
         out = apply_model(m, wav[None], device=device, split=True, progress=True)[0]
         if device == "cuda":
             torch.cuda.synchronize()

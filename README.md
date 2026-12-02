@@ -62,7 +62,9 @@ Measured on the dev PC (RTX 3060 12 GB, torch 2.14 + CUDA 12.6), one 3 min 33 s 
 | first run | 17.4 s (about 12x real time) | 50 s | 549 MB |
 | warm run | 12.6 s (about 17x real time) | 25 s | 549 MB |
 
-CPU timing was not measured. Hit counts differ by a few between runs of the same file (1410 vs 1406) because GPU results are not bit-identical.
+CPU timing was not measured.
+
+**Deterministic.** The same file gives the same drum stem and the same hits every time. The earlier 1410 vs 1406 difference came from Demucs' `shifts` averaging, which draws a random time shift from Python's `random` (measured on a 30 s clip: 230 / 229 / 234 hits unseeded, 237 / 237 / 237 and bit-identical stems seeded). `stems.deterministic()` seeds `random` and torch and forces deterministic cuDNN kernels around Demucs and DrumSep, then restores the caller's state. The KMeans steps (cymbal and tom splits) already use `random_state=0`. Results can still differ between different GPUs or torch versions.
 
 ## Tests
 
